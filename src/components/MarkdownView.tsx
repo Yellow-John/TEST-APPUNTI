@@ -59,6 +59,8 @@ export function MarkdownView({ content, wikiIndex, onMissingLink, onImageClick, 
           },
           img({ src, alt }) {
             const s = typeof src === "string" ? src : "";
+            // segnaposto di un'immagine incollata che si sta ancora caricando
+            if (s.startsWith("#upload-")) return <span className="chip">Caricamento immagine…</span>;
             const url = shareToken && s.startsWith("/api/file/") ? `${s}?t=${encodeURIComponent(shareToken)}` : s;
             // eslint-disable-next-line @next/next/no-img-element
             return <img src={url} alt={alt ?? ""} loading="lazy" onClick={() => onImageClick?.(s)} className={onImageClick ? "cursor-pointer" : ""} />;

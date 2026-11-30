@@ -21,10 +21,11 @@ import { PinDialog } from "@/components/PinDialog";
 import { aiPost } from "@/lib/ai-client";
 import { db } from "@/lib/db";
 import { exportDocx, exportMarkdown, exportPdf } from "@/lib/export";
-import { fileUrl } from "@/lib/files";
+import { fileUrl, imagesFrom, insertImages } from "@/lib/files";
 import { useWikiIndex } from "@/lib/hooks";
 import { cropPendingFigures } from "@/lib/jobs-client";
 import { rememberNote } from "@/lib/recent";
+import { toast } from "@/lib/toast";
 import { decryptNote, encryptNote, lockNote, lockedAncestor, takeKey, unlockNotePermanently } from "@/lib/lock";
 import { extractWikiLinks } from "@/lib/markdown";
 import { createNote, createNotebook, noteTitle, restoreNote, trashNote, updateNote } from "@/lib/repo";
@@ -175,6 +176,26 @@ function NoteEditor({ note, startInEdit }: { note: Note; startInEdit: boolean })
     const t = setTimeout(() => void save(), 600);
     return () => clearTimeout(t);
   }, [title, content, save]);
+
+  // screenshot incollato fuori dall'editor (es. in modalità "Leggi"): va in fondo alla nota
+  useEffect(() => {
+    if (note.deleted_at || (note.is_locked && !unlocked)) return;
+    const onPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented || e.target instanceof HTMLTextAreaElement) return;
+      const files = imagesFrom(e.clipboardData);
+      if (!files.length) return;
+      e.preventDefault();
+      toast(files.length > 1 ? "Immagini aggiunte in fondo alla nota" : "Immagine aggiunta in fondo alla nota");
+      insertImages(
+        files,
+        note.id,
+        (md) => setContent((c) => (c.trimEnd() ? `${c.trimEnd()}\n\n` : "") + md + "\n"),
+        (placeholder, md) => setContent((c) => c.replace(placeholder, () => md)),
+      ).catch((err: Error) => alert(err.message));
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [note.id, note.deleted_at, note.is_locked, unlocked]);
 
   useEffect(() => {
     const flush = () => void save();

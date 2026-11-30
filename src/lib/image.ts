@@ -219,7 +219,7 @@ export async function compressCanvas(c: HTMLCanvasElement, quality = 0.78): Prom
 }
 
 /** Ridimensiona e comprime un'immagine qualsiasi (foto incollate, inserite, annotate). */
-export async function compressImage(file: Blob, maxSide = 1600): Promise<{ blob: Blob; ext: string }> {
+export async function compressImage(file: Blob, maxSide = 1600, quality?: number): Promise<{ blob: Blob; ext: string }> {
   if (file.type === "image/gif" || file.type === "image/svg+xml") return { blob: file, ext: file.type === "image/gif" ? "gif" : "svg" };
   const img = await loadImage(file);
   const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
@@ -227,5 +227,5 @@ export async function compressImage(file: Blob, maxSide = 1600): Promise<{ blob:
   c.width = Math.round(img.naturalWidth * scale);
   c.height = Math.round(img.naturalHeight * scale);
   c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-  return compressCanvas(c);
+  return compressCanvas(c, quality);
 }

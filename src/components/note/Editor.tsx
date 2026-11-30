@@ -1,11 +1,11 @@
 "use client";
 import {
-  Bold, Code, Heading1, Heading2, Heading3, Highlighter, ImagePlus, Italic, Link2, List, ListOrdered,
+  Bold, ClipboardPaste, Code, Heading1, Heading2, Heading3, Highlighter, ImagePlus, Italic, Link2, List, ListOrdered,
   Quote, Sigma, Table, Strikethrough,
 } from "lucide-react";
 import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { fileUrl, uploadFile } from "@/lib/files";
-import { compressImage } from "@/lib/image";
+import { imagesFrom, insertImages, readClipboardImages } from "@/lib/files";
+import { toast } from "@/lib/toast";
 
 export type EditorHandle = {
   getSelection: () => string;
@@ -25,6 +25,9 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({ value, o
   const fileInput = useRef<HTMLInputElement>(null);
   const [wikiQuery, setWikiQuery] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  // testo più recente: i caricamenti finiscono dopo che l'utente ha magari continuato a scrivere
+  const latest = useRef(value);
+  latest.current = value;
 
   useImperativeHandle(ref, () => ({
     getSelection: () => {
@@ -37,10 +40,12 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({ value, o
 
   function replaceSelection(text: string, selectInner?: [number, number]) {
     const t = ta.current;
-    if (!t) return onChange(value + text);
+    const cur = latest.current;
+    if (!t) return onChange((latest.current = cur + text));
     const s = t.selectionStart;
     const e = t.selectionEnd;
-    const next = value.slice(0, s) + text + value.slice(e);
+    const next = cur.slice(0, s) + text + cur.slice(e);
+    latest.current = next;
     onChange(next);
     requestAnimationFrame(() => {
       t.focus();
@@ -79,19 +84,35 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({ value, o
     });
   }
 
-  async function addImages(files: FileList | File[]) {
+  async function addImages(files: File[]) {
+    const images = files.filter((f) => f.type.startsWith("image/"));
+    if (!images.length) return;
     setUploading(true);
     try {
-      for (const f of Array.from(files)) {
-        if (!f.type.startsWith("image/")) continue;
-        const { blob, ext } = await compressImage(f);
-        const path = await uploadFile(blob, `notes/${noteId}`, ext);
-        replaceSelection(`\n![${f.name.replace(/\.[^.]+$/, "")}](${fileUrl(path)})\n`);
-      }
+      await insertImages(
+        images,
+        noteId,
+        (md) => replaceSelection(`\n${md}\n`),
+        (placeholder, md) => {
+          const next = latest.current.replace(placeholder, () => md);
+          latest.current = next;
+          onChange(next);
+        },
+      );
     } catch (e) {
       alert((e as Error).message);
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function pasteFromClipboard() {
+    try {
+      const files = await readClipboardImages();
+      if (files.length) await addImages(files);
+      else toast("Negli appunti non c'è un'immagine");
+    } catch {
+      alert("Il browser non ha dato accesso agli appunti. Da PC puoi incollare con Ctrl+V (⌘+V su Mac).");
     }
   }
 
@@ -143,6 +164,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({ value, o
     { icon: <Table size={16} />, label: "Tabella", run: () => replaceSelection("\n| Colonna 1 | Colonna 2 |\n| --- | --- |\n| | |\n") },
     { icon: <Link2 size={16} />, label: "Collega a una nota [[...]]", run: () => wrap("[[", "]]", "") },
     { icon: <ImagePlus size={16} />, label: "Inserisci immagine", run: () => fileInput.current?.click() },
+    { icon: <ClipboardPaste size={16} />, label: "Incolla screenshot (o Ctrl+V)", run: () => void pasteFromClipboard() },
   ];
 
   return (
@@ -162,7 +184,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({ value, o
         multiple
         hidden
         onChange={(e) => {
-          if (e.target.files) void addImages(e.target.files);
+          if (e.target.files) void addImages(Array.from(e.target.files));
           e.target.value = "";
         }}
       />
@@ -201,7 +223,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({ value, o
           }
         }}
         onPaste={(e) => {
-          const files = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
+          const files = imagesFrom(e.clipboardData);
           if (files.length) {
             e.preventDefault();
             void addImages(files);
@@ -210,7 +232,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({ value, o
         onDrop={(e) => {
           if (e.dataTransfer.files.length) {
             e.preventDefault();
-            void addImages(e.dataTransfer.files);
+            void addImages(imagesFrom(e.dataTransfer));
           }
         }}
         placeholder={"Scrivi i tuoi appunti in Markdown…\n\n# Titolo\n- elenco\n**grassetto**, ==evidenziato==, $formula$\n[[Altra nota]] per collegare"}
